@@ -178,6 +178,17 @@ def find_openings(slots, bookings, start, end, minutes):
     return [(s, e) for s, e in runs if e - s >= minutes * 60]
 
 
+def booking_times(slots, start, end, minutes):
+    """The (begin, finish) to fill in on BPL's form for a stay of `minutes` from `start`.
+
+    Both must fall on slot edges, so a stay that ends mid-slot is rounded up.
+    """
+    free = [s for s in slots if s[2] == "free"]
+    begin = max((s[0] for s in free if s[0] <= start), default=start)
+    ends = [s[1] for s in free if start < s[1] <= end]
+    return begin, min((e for e in ends if e >= start + minutes * 60), default=max(ends, default=end))
+
+
 def iso(epoch):
     return datetime.fromtimestamp(epoch, NY).isoformat()
 
@@ -308,6 +319,13 @@ class Library:
     def link(sid, day):
         return f"{SITE}/schedule.php?" + urllib.parse.urlencode({"sid": sid, "sd": day})
 
+    @staticmethod
+    def book(sid, rid, times):
+        """BPL's new-reservation form with room, day and times filled in. Opening it books nothing."""
+        begin, finish = (datetime.fromtimestamp(t, NY).strftime("%Y-%m-%d %H:%M:%S") for t in times)
+        return f"{SITE}/reservation.php?" + urllib.parse.urlencode(
+            {"rid": rid, "sid": sid, "rd": begin[:10], "sd": begin, "ed": finish}, quote_via=urllib.parse.quote)
+
     def search(self, at, minutes, only=None):
         """`only` limits the search to those schedule ids; None checks every branch."""
         day, moment = at.strftime("%Y-%m-%d"), int(at.timestamp())
@@ -319,7 +337,9 @@ class Library:
                 if status == "free" and at < datetime.now(NY):
                     status, until = "past", None
                 out.append({**self.room(rid, page, sid, names, day),
-                            "status": status, "until": until and iso(until)})
+                            "status": status, "until": until and iso(until),
+                            "book": self.book(sid, rid, booking_times(slots, moment, until, minutes))
+                                    if status == "free" else None})
         return {"at": at.isoformat(), "rooms": out, "failed": failed}
 
     def flexible(self, windows, minutes, only=None):
@@ -339,7 +359,9 @@ class Library:
                     found = find_openings(slots, booked.get(rid, []), max(a, now), z, minutes)
                     if found:
                         openings.append({"day": iso(a), "url": self.link(sid, day),
-                                         "times": [[iso(s), iso(e)] for s, e in found]})
+                                         "times": [
+                                             [iso(s), iso(e), self.book(sid, rid, booking_times(slots, s, e, minutes))]
+                                             for s, e in found]})
                 out.append({**self.room(rid, page, sid, names, days[0]),
                             "status": "free" if openings else "none", "openings": openings})
             if gaps:
@@ -508,7 +530,7 @@ a{color:inherit}.error{color:var(--warn);margin:12px 0 0}
  <details id="picker"><summary>Choose favorite branches</summary><div id="branches"></div></details></div>
  <button>Find rooms</button></form>
 <p class="error" id="error" role="alert"></p>
-<section id="results" hidden><p id="summary" role="status"></p><p class="note" id="failed"></p><p class="dim" id="sizes" role="status"></p>
+<section id="results" hidden><p id="summary" role="status"></p><p class="dim" id="hint"></p><p class="note" id="failed"></p><p class="dim" id="sizes" role="status"></p>
  <div class="tools"><input id="filter" type="search" placeholder="Filter by branch or room" aria-label="Filter by branch or room">
  <label class="check"><input id="all" type="checkbox">Show unavailable rooms</label></div><div id="list"></div></section>
 </main><script>
@@ -548,6 +570,7 @@ async function sizes(d){const ids=d.rooms.filter(r=>!r.capacity&&!r.limit).map(r
  try{const got=await post("/details",{ids});for(const r of d.rooms)Object.assign(r,got[r.id]);if(ids.some(i=>!got[i]))msg="Some room sizes couldn't be loaded."}catch(e){msg="Room sizes couldn't be loaded. "+e.message}
  if(data===d){$("sizes").textContent=msg;draw()}}
 for(const id of["filter","all","people"])$(id).addEventListener("input",draw);
+function link(text,href,label){const a=el("a",text);a.href=href;a.target="_blank";a.rel="noopener";a.title=label;a.setAttribute("aria-label",label);return a}
 function draw(){if(!data)return;const n=+$("people").value||0,q=$("filter").value.trim().toLowerCase();
  const fits=data.rooms.filter(r=>(!n||!r.capacity||r.capacity>=n)&&(!q||(r.branch+" "+r.name).toLowerCase().includes(q)));
  const free=fits.filter(r=>r.status=="free"),shown=$("all").checked?fits:free;
@@ -555,6 +578,7 @@ function draw(){if(!data)return;const n=+$("people").value||0,q=$("filter").valu
  if(data.from){const a=fmt(dayf,data.from),z=fmt(dayf,data.to),len=data.mins>1?$("mins").querySelector(`[value="${data.mins}"]`).textContent:"";
   $("summary").textContent=`${free.length} of ${fits.length} rooms have an opening${len?` of at least ${len}`:""}, ${a==z?a:a+" to "+z}, ${clock(data.from)} to ${clock(data.to)}`}
  else $("summary").textContent=`${free.length} of ${fits.length} rooms free on ${fmt(dayf,data.at)} at ${clock(data.at)}`;
+ $("hint").textContent=!free.length?"":data.from?"Click a time to open the library's booking form. Nothing is booked until you submit it there.":"Book opens the library's booking form. Nothing is booked until you submit it there.";
  $("failed").textContent=data.failed.length?"Couldn't check: "+data.failed.join(", "):"";
  const groups=new Map();for(const r of shown)groups.set(r.branch,[...(groups.get(r.branch)||[]),r]);
  const count=g=>g.filter(r=>r.status=="free").length;
@@ -564,12 +588,13 @@ function draw(){if(!data)return;const n=+$("people").value||0,q=$("filter").valu
   for(const r of g.sort((a,b)=>(b.status=="free")-(a.status=="free")||a.name.localeCompare(b.name,"en",{numeric:true}))){
    const li=el("li","",r.status),L=el("div"),R=el("div","","state");L.append(el("div",r.name));
    const facts=[r.capacity?`Up to ${r.capacity} people`:"",r.limit?`${r.limit} max per booking`:""].filter(Boolean).join(" · ");if(facts)L.append(el("div",facts,"dim"));
-   if(r.openings){for(const o of r.openings){const p=el("div","","times"),a=el("a",fmt(dayf,o.day));a.href=o.url;a.target="_blank";a.rel="noopener";a.title="View on BPL";
-     p.append(a,": "+o.times.map(([s,e])=>clock(s)+"–"+clock(e)).join(", "));L.append(p)}
+   if(r.openings){for(const o of r.openings){const p=el("div","","times"),day=fmt(dayf,o.day);p.append(day+": ");
+     o.times.forEach(([s,e,u],i)=>{const t=clock(s)+"–"+clock(e);p.append(i?", ":"",link(t,u,`Book ${r.name}, ${b}, ${day}, ${t}, on BPL`))});
+     p.append(" · ",link("Schedule",o.url,`${b} schedule for ${day} on BPL`));L.append(p)}
     if(!r.openings.length)R.append(el("strong","No openings"));li.append(L,R);ul.append(li);continue}
    const t=r.until?clock(r.until):"";
    R.append(el("strong",{free:`Free until ${t}`,short:`Free only until ${t}`,booked:`Booked until ${t}`,closed:"Not bookable then",past:"Already past",unknown:"No information"}[r.status]));
-   if(r.status=="free"){const a=el("a","View on BPL");a.href=r.url;a.target="_blank";a.rel="noopener";const d=el("div","","dim");d.append(a);R.append(d)}
+   if(r.status=="free"){const d=el("div","","dim");d.append(link("Book",r.book,`Book ${r.name}, ${b}, on BPL`)," · ",link("Schedule",r.url,`${b} schedule on BPL`));R.append(d)}
    li.append(L,R);ul.append(li)}list.append(ul)}
  if(!shown.length)list.append(el("p",fits.length?data.from?"Nothing is open in that range. Try more days, a wider time range or a shorter stay.":"Nothing is free then. Try another time or a shorter stay, or show unavailable rooms to see why.":"No rooms match those filters.","dim"));
  $("results").hidden=false}

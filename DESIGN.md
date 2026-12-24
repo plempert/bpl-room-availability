@@ -103,6 +103,14 @@ Finds every opening of at least the minimum length, between an earliest start an
 - It makes no more requests than a one-time search: BPL returns all the days in one page per branch, and all bookings in one more.
 - If BPL sends nothing for a day, the branch is listed under "Couldn't check" as "(some days)".
 
+## Booking links
+
+Each free room or opening links to BPL's own form, `/reservation.php?rid=&sid=&rd=&sd=&ed=` (room, schedule, day, start, end). The app only builds the link; it never opens the form or submits a booking. The form was checked on the real site for one room: it fills in the times it's given.
+
+- The stay is the minimum length you searched for, or one time slot for "Any length".
+- Start and end must fall on BPL's time slots, so the start moves back to the slot's beginning and the end rounds up.
+- You must be signed in to BPL in the same browser. If not, its login page comes first. The app's own sign-in is separate.
+
 ## Favorite branches
 
 Star branches under "Choose favorite branches" or next to a branch in the results. With "Search only my favorite branches" on, the app loads only those schedules, so it's faster and sends BPL fewer requests.
@@ -137,7 +145,7 @@ Stars are saved in the browser by schedule ID, for the address `http://127.0.0.1
 
 ## Tested so far
 
-Against a simulated website: free, booked, closed and holiday-blocked rooms; minimum length; slot boundaries; a failing branch; missing bookings; wrong PIN; signed-out search; an ended session; oversized cookies; favorites-only search; flexible search, including split days, blocked days, invalid ranges and clock changes; and that bookers' names don't leak. The page was also checked in a browser from sign-in to results.
+Against a simulated website: free, booked, closed and holiday-blocked rooms; minimum length; slot boundaries; a failing branch; missing bookings; wrong PIN; signed-out search; an ended session; oversized cookies; favorites-only search; flexible search, including split days, blocked days, invalid ranges and clock changes; booking links; and that bookers' names don't leak. The page was also checked in a browser from sign-in to results.
 
 ## Open questions
 

@@ -5,8 +5,9 @@ See which Brooklyn Public Library rooms are free, across every branch at once. T
 - Search one date and time, or a time range across up to 7 days.
 - Filter by length of stay and group size.
 - Star your favorite branches and search only those.
+- Open the library's booking form with the room, day and time filled in.
 
-It only shows what's free. You still book on the library's site.
+The app never books anything itself. You review and submit the form on the library's site.
 
 This is an unofficial project and isn't connected to the library.
 
